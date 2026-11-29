@@ -63,6 +63,41 @@ Share the machine from the Tailscale admin console (Machines → the node → �
 handing out an auth key. The other person only sees this one machine. Shared machines keep their
 Tailscale IP, so `http://100.x.y.z:8765/mcp` works for them even if the name doesn't resolve.
 
+### Access rule
+
+With the default allow-all policy, the share works right away. With a custom policy, people you
+share with can't reach the node until you add a grant (Access controls in the admin console).
+Machine names aren't valid destinations on their own, so define a host alias first:
+
+```jsonc
+{
+  "hosts": {
+    "blender-gpu": "100.x.y.z"   // the node's Tailscale IP: docker compose exec tailscale tailscale ip -4
+  },
+
+  "grants": [
+    // … your existing grants …
+    {"src": ["autogroup:shared"], "dst": ["blender-gpu"], "ip": ["tcp:8765"]}
+  ]
+}
+```
+
+- `autogroup:shared` covers everyone who accepted a share from you. To allow one person only,
+  use their login instead, e.g. `"src": ["friend@github"]`.
+- Without the `hosts` entry, saving fails with `dst="blender-gpu": invalid address`. Using the
+  IP directly (`"dst": ["100.x.y.z"]`) works too.
+- On the older `acls` syntax the same rule is
+  `{"action": "accept", "src": ["autogroup:shared"], "dst": ["blender-gpu:8765"]}`, with the same
+  `hosts` entry.
+
+To check the rule took effect, list what the node accepts (needs `jq`). A rule whose
+destination is `<node IP>/32:8765` with the other person's device IPs as sources means they're in:
+
+```sh
+docker compose exec -T tailscale tailscale debug netmap \
+  | jq -c '.PacketFilter[] | {from: .Srcs, to: [.Dsts[] | "\(.Net):\(.Ports.First)-\(.Ports.Last)"]}'
+```
+
 ## Security
 
 There is **no authentication** on the MCP or file endpoint. Anyone who can reach port 8765 can run
