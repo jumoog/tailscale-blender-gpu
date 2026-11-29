@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>blender-gpu</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --line: #e4e3df; --text: #1d1d1b; --muted: #6d6c67;
+    --idle: #2f8f5b; --idle-bg: #e6f3ec; --busy: #b86b00; --busy-bg: #fbf0df;
+    --err: #b3261e; --err-bg: #fbe9e7; --bar: #e9e8e4; --accent: #3d5afe; --code-bg: #f1f0ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --panel: #1d1d1b; --line: #2e2d2a; --text: #ecebe7; --muted: #9a9892;
+      --idle: #5cc48c; --idle-bg: #1b2e23; --busy: #f0a43a; --busy-bg: #33281a;
+      --err: #f28b82; --err-bg: #3a1f1d; --bar: #2b2a27; --accent: #8c9eff; --code-bg: #171715;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .meta.stale { color: var(--err); }
+
+  .hero {
+    display: flex; align-items: center; gap: 16px; padding: 20px 22px; border-radius: 14px;
+    background: var(--idle-bg); border: 1px solid var(--line); margin-bottom: 16px;
+  }
+  .hero.busy { background: var(--busy-bg); }
+  .hero.down { background: var(--err-bg); }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--idle); flex: none; }
+  .busy .dot { background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }
+  .down .dot { background: var(--err); }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--busy) 55%, transparent); }
+                     50% { box-shadow: 0 0 0 9px transparent; } }
+  .state { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+  .hero .detail { color: var(--muted); margin-top: 2px; }
+  .elapsed { margin-left: auto; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } .elapsed { font-size: 20px; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+  h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+  .empty { color: var(--muted); }
+
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin-bottom: 10px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+  pre {
+    margin: 0; padding: 12px; background: var(--code-bg); border-radius: 10px; overflow: auto; max-height: 260px;
+    font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; white-space: pre;
+  }
+
+  .gpu-name { font-weight: 600; margin-bottom: 10px; }
+  .meter { margin: 10px 0; }
+  .meter .lbl { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .meter .lbl span:first-child { color: var(--muted); }
+  .bar { height: 8px; background: var(--bar); border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .6s ease; }
+  .stats { display: flex; gap: 22px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+  .stats b { display: block; font-size: 18px; font-weight: 600; } .stats span { color: var(--muted); font-size: 12px; }
+
+  .preview { display: block; width: 100%; border-radius: 10px; background: var(--code-bg); margin-bottom: 8px; }
+  .outs { list-style: none; margin: 0; padding: 0; }
+  .outs li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .outs li:first-child { border-top: 0; }
+  .outs a { color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .outs a:hover { color: var(--accent); }
+  .outs .t { color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
+
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.sum { font-family: ui-monospace, Consolas, monospace; font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 500; }
+  .pill.ok { background: var(--idle-bg); color: var(--idle); }
+  .pill.error { background: var(--err-bg); color: var(--err); }
+  .pill.running { background: var(--busy-bg); color: var(--busy); }
+  .full { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>blender-gpu</h1>
+    <div class="meta" id="meta">connecting…</div>
+  </header>
+
+  <div class="hero" id="hero">
+    <div class="dot"></div>
+    <div>
+      <div class="state" id="state">…</div>
+      <div class="detail" id="detail"></div>
+    </div>
+    <div class="elapsed" id="elapsed"></div>
+  </div>
+
+  <div class="grid">
+    <section>
+      <h2>Current job</h2>
+      <div id="job"><p class="empty">Nothing running.</p></div>
+    </section>
+
+    <section>
+      <h2>GPU</h2>
+      <div id="gpu"><p class="empty">No GPU data.</p></div>
+    </section>
+
+    <section>
+      <h2>Latest output</h2>
+      <div id="outputs"><p class="empty">Nothing in /data/out yet.</p></div>
+    </section>
+
+    <section>
+      <h2>Session</h2>
+      <dl class="kv" id="session"></dl>
+    </section>
+
+    <section class="full">
+      <h2>Recent jobs</h2>
+      <div class="tbl-wrap" id="recent"><p class="empty">No jobs yet.</p></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let last = null, lastOk = 0, offset = 0;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dur = (s) => {
+  if (s == null) return "";
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}` : `${m}:${String(sec).padStart(2,"0")}`;
+};
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+const ago = (t) => { const s = serverNow() - t; return s < 60 ? `${Math.floor(s)}s ago` : s < 3600 ? `${Math.floor(s/60)}m ago` : clock(t); };
+const size = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? (b / 1024).toFixed(0) + " KB" : b + " B";
+const serverNow = () => Date.now() / 1000 + offset;
+const who = (j) => [j.client, j.ip].filter(Boolean).join(" · ") || "unknown client";
+const isImage = (p) => /\.(png|jpe?g|webp|gif)$/i.test(p);
+
+function renderHero() {
+  const hero = $("hero");
+  if (!last || Date.now() - lastOk > 8000) {
+    hero.className = "hero down";
+    $("state").textContent = "Unreachable";
+    $("detail").textContent = "The status server isn't answering.";
+    $("elapsed").textContent = "";
+    document.title = "✕ blender-gpu";
+    return;
+  }
+  const job = last.running[0];
+  const cmd = last.blender_command;
+  if (last.busy) {
+    hero.className = "hero busy";
+    $("state").textContent = "Busy";
+    const extra = last.running.length > 1 ? ` (+${last.running.length - 1} waiting)` : "";
+    $("detail").textContent = job ? `${job.tool}${extra} — ${who(job)}` : `Blender: ${cmd.command}`;
+    const since = job ? job.started : cmd.started;
+    $("elapsed").textContent = dur(serverNow() - since);
+    document.title = `● Busy ${dur(serverNow() - since)} — blender-gpu`;
+  } else {
+    hero.className = "hero";
+    $("state").textContent = "Idle";
+    const prev = last.recent[0];
+    $("detail").textContent = prev ? `Last job ${ago(prev.ended)}: ${prev.tool} (${dur(prev.ended - prev.started)})` : "No jobs since the server started.";
+    $("elapsed").textContent = "";
+    document.title = "○ Idle — blender-gpu";
+  }
+}
+
+function renderJob() {
+  const job = last.running[0];
+  if (!job) { $("job").innerHTML = `<p class="empty">Nothing running.</p>`; return; }
+  const cmd = last.blender_command;
+  $("job").innerHTML = `
+    <dl class="kv">
+      <dt>Tool</dt><dd>${esc(job.tool)}</dd>
+      <dt>From</dt><dd>${esc(who(job))}</dd>
+      <dt>Started</dt><dd>${clock(job.started)}</dd>
+      ${cmd ? `<dt>Blender</dt><dd>${esc(cmd.command)} for ${dur(serverNow() - cmd.started)}</dd>` : ""}
+    </dl>
+    ${job.code ? `<pre>${esc(job.code)}</pre>` : job.summary ? `<pre>${esc(job.summary)}</pre>` : ""}`;
+}
+
+function meter(label, value, max, unit) {
+  const pct = max ? Math.min(100, value / max * 100) : value;
+  return `<div class="meter"><div class="lbl"><span>${label}</span><span>${unit}</span></div>
+          <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
+}
+
+function renderGpu() {
+  const gpus = last.gpu;
+  if (!gpus || !gpus.length) { $("gpu").innerHTML = `<p class="empty">No GPU data.</p>`; return; }
+  $("gpu").innerHTML = gpus.map((g) => `
+    <div class="gpu-name">${esc(g.name)}</div>
+    ${meter("Load", g.util ?? 0, 100, `${g.util ?? "–"} %`)}
+    ${meter("Memory", g.mem_used ?? 0, g.mem_total, `${((g.mem_used ?? 0) / 1024).toFixed(1)} / ${((g.mem_total ?? 0) / 1024).toFixed(1)} GB`)}
+    <div class="stats">
+      <div><b>${g.temp ?? "–"} °C</b><span>Temperature</span></div>
+      <div><b>${g.power != null ? g.power.toFixed(0) : "–"} W</b><span>Power</span></div>
+    </div>`).join("");
+}
+
+let shownPreview = null;
+function renderOutputs() {
+  const outs = last.outputs;
+  if (!outs.length) { $("outputs").innerHTML = `<p class="empty">Nothing in /data/out yet.</p>`; shownPreview = null; return; }
+  const img = outs.find((o) => isImage(o.path));
+  const key = img ? `${img.path}@${img.modified}` : null;
+  const list = `<ul class="outs">${outs.map((o) =>
+      `<li><a href="/data/${encodeURI(o.path)}" target="_blank" rel="noopener" title="${esc(o.path)}">${esc(o.path.replace(/^out\//, ""))}</a>
+           <span class="t">${size(o.size)} · ${ago(o.modified)}</span></li>`).join("")}</ul>`;
+  if (key !== shownPreview) {
+    $("outputs").innerHTML = (img ? `<a href="/data/${encodeURI(img.path)}" target="_blank" rel="noopener">
+        <img class="preview" alt="${esc(img.path)}" src="/data/${encodeURI(img.path)}?v=${img.modified}"></a>` : "") + `<div id="outlist">${list}</div>`;
+    shownPreview = key;
+  } else {
+    $("outlist").innerHTML = list;
+  }
+}
+
+function renderRecent() {
+  const rows = [...last.running.map((j) => ({...j, status: "running"})), ...last.recent];
+  if (!rows.length) { $("recent").innerHTML = `<p class="empty">No jobs yet.</p>`; return; }
+  $("recent").innerHTML = `<table>
+    <thead><tr><th>Started</th><th>Tool</th><th>What</th><th>From</th><th>Duration</th><th>Result</th></tr></thead>
+    <tbody>${rows.map((j) => `<tr title="${esc(j.error || "")}">
+      <td class="num">${clock(j.started)}</td>
+      <td>${esc(j.tool)}</td>
+      <td class="sum">${esc(j.summary)}</td>
+      <td>${esc(who(j))}</td>
+      <td class="num">${dur((j.ended ?? serverNow()) - j.started)}</td>
+      <td><span class="pill ${j.status}">${j.status}</span></td></tr>`).join("")}</tbody></table>`;
+}
+
+function renderSession() {
+  $("session").innerHTML = `
+    <dt>Server up</dt><dd>${dur(last.uptime)}</dd>
+    <dt>Jobs done</dt><dd>${last.recent.length}${last.recent.length >= 25 ? "+" : ""}</dd>
+    <dt>MCP</dt><dd>http://${esc(location.hostname)}:8765/mcp</dd>
+    <dt>Files</dt><dd>http://${esc(location.hostname)}:8765/files/</dd>`;
+}
+
+function tickMeta() {
+  const meta = $("meta");
+  if (!lastOk) return;
+  const s = Math.floor((Date.now() - lastOk) / 1000);
+  meta.textContent = s < 3 ? "live" : `last update ${s}s ago`;
+  meta.className = s > 8 ? "meta stale" : "meta";
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/status", {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    last = await r.json();
+    offset = last.now - Date.now() / 1000;
+    lastOk = Date.now();
+    renderJob(); renderGpu(); renderOutputs(); renderRecent(); renderSession();
+  } catch (e) { /* shown as unreachable after a while */ }
+  renderHero(); tickMeta();
+}
+
+poll();
+setInterval(poll, 1500);
+setInterval(() => { if (last) renderHero(); tickMeta(); }, 1000);
+</script>
+</body>
+</html>

@@ -36,7 +36,7 @@ RUN uv venv --python 3.12 /opt/mcp \
 RUN useradd -m -u 1001 -s /bin/bash blender && mkdir -p /data && chown blender:blender /data
 
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
-COPY serve_http.py /opt/mcp-http/serve_http.py
+COPY serve_http.py status.py status.html /opt/mcp-http/
 COPY --chown=blender:blender gpu_setup.py /home/blender/.config/blender/${BLENDER_SERIES}/scripts/startup/gpu_setup.py
 
 USER blender
@@ -56,5 +56,5 @@ print('MCPFB add-on enabled')" 2>&1 | tee /tmp/enable.log \
     && grep -q "MCPFB add-on enabled" /tmp/enable.log
 
 WORKDIR /data
-EXPOSE 8765
+EXPOSE 8765 8766
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

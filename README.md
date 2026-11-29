@@ -8,6 +8,7 @@ Blender 5.3 with GPU rendering, controllable by AI agents (Claude, Codex, …) o
 - **[MCP for Blender](https://github.com/ahujasid/mcp-for-blender) 2.4.0** add-on, served as a
   streamable-HTTP MCP endpoint
 - **File endpoint** to move models in and renders out
+- **Status page** showing whether a job is running, GPU load, the latest render and recent jobs
 - **Tailscale sidecar**: the stack joins your tailnet as its own machine; no host ports are published
 - **Egress firewall**: code running in Blender can't open connections into the tailnet, private
   networks or the Docker host — only the internet
@@ -45,6 +46,7 @@ docker compose logs blender | grep gpu_setup
 | Download | `GET http://blender-gpu:8765/files/<path>` |
 | Upload | `PUT http://blender-gpu:8765/files/<path>` (creates folders) |
 | Delete | `DELETE http://blender-gpu:8765/files/<path>` |
+| Status page | `http://blender-gpu:8766/` (JSON at `/api/status`) |
 
 ```sh
 claude mcp add --transport http blender-gpu http://blender-gpu:8765/mcp
@@ -56,6 +58,21 @@ curl -O http://blender-gpu:8765/files/out/render.png
 
 Inside Blender, files live under `/data/` (the `blender-data` volume), e.g. `/data/in/model.blend`.
 Render to `/data/out/` to fetch results.
+
+### Status page
+
+Open `http://blender-gpu:8766/` in a browser. It refreshes every 1.5 s and shows:
+
+- **Busy / Idle** with a running timer; the browser tab title shows it too
+- **Current job**: MCP tool, which client and Tailscale IP sent it, and the code being run
+- **GPU**: load, memory, temperature and power from `nvidia-smi`
+- **Latest output**: preview of the newest image in `/data/out` and the last few files
+- **Recent jobs**: the last 25 tool calls with duration and result
+
+MCP for Blender talks to Blender over a blocking socket, so the MCP server (8765) can't answer
+anything else while Blender works. The status page therefore runs its own small server in a
+separate thread on 8766 and keeps answering during long renders. Job history lives in memory
+and resets when the container restarts.
 
 ## Sharing with someone outside your tailnet
 
@@ -77,18 +94,21 @@ Machine names aren't valid destinations on their own, so define a host alias fir
 
   "grants": [
     // … your existing grants …
-    {"src": ["autogroup:shared"], "dst": ["blender-gpu"], "ip": ["tcp:8765"]}
+    {"src": ["autogroup:shared"], "dst": ["blender-gpu"], "ip": ["tcp:8765", "tcp:8766"]}
   ]
 }
 ```
+
+`tcp:8765` is MCP and files, `tcp:8766` the status page. Leave out 8766 if shared users shouldn't
+see the status page.
 
 - `autogroup:shared` covers everyone who accepted a share from you. To allow one person only,
   use their login instead, e.g. `"src": ["friend@github"]`.
 - Without the `hosts` entry, saving fails with `dst="blender-gpu": invalid address`. Using the
   IP directly (`"dst": ["100.x.y.z"]`) works too.
 - On the older `acls` syntax the same rule is
-  `{"action": "accept", "src": ["autogroup:shared"], "dst": ["blender-gpu:8765"]}`, with the same
-  `hosts` entry.
+  `{"action": "accept", "src": ["autogroup:shared"], "dst": ["blender-gpu:8765,8766"]}`, with the
+  same `hosts` entry.
 
 To check the rule took effect, list what the node accepts (needs `jq`). A rule whose
 destination is `<node IP>/32:8765` with the other person's device IPs as sources means they're in:
@@ -100,10 +120,12 @@ docker compose exec -T tailscale tailscale debug netmap \
 
 ## Security
 
-There is **no authentication** on the MCP or file endpoint. Anyone who can reach port 8765 can run
-arbitrary Python in Blender and read, write or delete everything in `/data`. Protection comes from:
+There is **no authentication** on the MCP, file or status endpoint. Anyone who can reach port 8765
+can run arbitrary Python in Blender and read, write or delete everything in `/data`. Anyone who can
+reach 8766 can see the code of running and recent jobs and download files from `/data` (read-only).
+Protection comes from:
 
-- **Tailscale only**: no published ports; `firewall.sh` drops port 8765 on the Docker network.
+- **Tailscale only**: no published ports; `firewall.sh` drops ports 8765 and 8766 on the Docker network.
 - **Add-on socket stays local**: Blender's own socket (9876) binds to `127.0.0.1`; with kernel-mode
   Tailscale it isn't reachable from the tailnet.
 - **Egress lockdown**: `firewall.sh` runs in the Tailscale sidecar before `tailscaled` starts and
@@ -125,4 +147,6 @@ Use Tailscale ACLs to limit who can reach the node, and only share it with peopl
 | `firewall.sh` | Egress/ingress rules, then starts Tailscale |
 | `entrypoint.sh` | Starts Xvfb, Blender and the HTTP MCP server |
 | `serve_http.py` | MCP over streamable HTTP plus the `/files/` endpoint |
+| `status.py` | Job tracking and the status server on 8766 |
+| `status.html` | The status page |
 | `gpu_setup.py` | Blender startup script: Cycles on OptiX/CUDA |

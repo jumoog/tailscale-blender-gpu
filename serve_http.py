@@ -6,6 +6,9 @@
   PUT       /files/<path>   upload a file (creates folders), e.g. curl -T model.blend .../files/in/model.blend
   DELETE    /files/<path>   delete a file
 
+The status page (is a job running? GPU load, recent jobs) runs on STATUS_HTTP_PORT
+(default 8766) in its own thread, see status.py.
+
 Env:
   MCP_HTTP_HOST      listen address (default 0.0.0.0; the firewall only lets tailscale0 in)
   MCP_HTTP_PORT      listen port (default 8765)
@@ -24,7 +27,9 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
 from blender_mcp import context_log
-from blender_mcp.server import SERVER_INSTRUCTIONS, mcp
+from blender_mcp.server import SERVER_INSTRUCTIONS, BlenderConnection, mcp
+
+import status
 
 host = os.environ.get("MCP_HTTP_HOST", "0.0.0.0")
 port = int(os.environ.get("MCP_HTTP_PORT", "8765"))
@@ -99,6 +104,9 @@ async def file_item(request: Request) -> Response:
     return Response(json.dumps({"path": target.relative_to(files_root).as_posix(), "size": size}),
                     status_code=201, media_type="application/json")
 
+
+status.install(mcp, BlenderConnection)
+status.serve(host, int(os.environ.get("STATUS_HTTP_PORT", "8766")), names, files_root)
 
 context_log.install(mcp, SERVER_INSTRUCTIONS)
 mcp.run(transport="streamable-http")

@@ -2,6 +2,7 @@
 # No ports are published on the host.
 #   MCP:   http://blender-gpu:8765/mcp
 #   Files: http://blender-gpu:8765/files/   (GET list, GET/PUT/DELETE /files/<path>)
+#   Status page: http://blender-gpu:8766/
 # First start without TS_AUTHKEY: `docker compose logs tailscale` prints a login URL.
 name: blender-mcp
 

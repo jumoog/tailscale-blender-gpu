@@ -7,6 +7,7 @@ set -eu
 
 BLENDER_UID=1001
 MCP_PORT=8765
+STATUS_PORT=8766
 
 # Blender (uid 1001) may answer connections and use the internet (asset
 # downloads), but must not open connections into the tailnet, the home LAN or
@@ -20,8 +21,10 @@ for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16;
 done
 iptables -I OUTPUT 1 -m owner --uid-owner "$BLENDER_UID" -j blender-egress
 
-# The MCP/file port is only reachable through Tailscale, not from the Docker network.
-iptables -I INPUT 1 -p tcp --dport "$MCP_PORT" -i eth0 -j DROP
+# The MCP/file and status ports are only reachable through Tailscale, not from the Docker network.
+for p in "$MCP_PORT" "$STATUS_PORT"; do
+    iptables -I INPUT 1 -p tcp --dport "$p" -i eth0 -j DROP
+done
 
-echo "firewall: Blender egress locked down, port $MCP_PORT only on tailscale0"
+echo "firewall: Blender egress locked down, ports $MCP_PORT/$STATUS_PORT only on tailscale0"
 exec /usr/local/bin/containerboot
