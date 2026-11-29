@@ -1,0 +1,62 @@
+# Blender + MCP with GPU, reachable only on the tailnet as "blender-gpu".
+# No ports are published on the host.
+#   MCP:   http://blender-gpu:8765/mcp
+#   Files: http://blender-gpu:8765/files/   (GET list, GET/PUT/DELETE /files/<path>)
+# First start without TS_AUTHKEY: `docker compose logs tailscale` prints a login URL.
+name: blender-mcp
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: ${TS_HOSTNAME:-blender-gpu}
+    # firewall.sh locks Blender's outbound traffic, then starts containerboot
+    command: ["/bin/sh", "/firewall.sh"]
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-blender-gpu}
+      TS_STATE_DIR: /var/lib/tailscale
+      # Kernel networking (tun): services bound to 127.0.0.1, like Blender's
+      # unauthenticated add-on socket on 9876, stay unreachable from the tailnet.
+      TS_USERSPACE: "false"
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+    # ip6tables isn't available in the WSL2 kernel, so IPv6 is switched off
+    # instead; otherwise Blender could reach tailnet peers over fd7a:… addresses.
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+      - net.ipv6.conf.default.disable_ipv6=1
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./firewall.sh:/firewall.sh:ro
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    restart: unless-stopped
+
+  blender:
+    build: .
+    image: blender-mcp-gpu:5.3.0
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all
+      # Host names clients may use: MagicDNS short name, full ts.net name, Tailscale IP
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-blender-gpu,localhost,127.0.0.1}
+      BLEND_FILE: ${BLEND_FILE:-}
+    volumes:
+      - blender-data:/data
+    shm_size: 2gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:
+  blender-data:
