@@ -149,4 +149,14 @@ Use Tailscale ACLs to limit who can reach the node, and only share it with peopl
 | `serve_http.py` | MCP over streamable HTTP plus the `/files/` endpoint |
 | `status.py` | Job tracking and the status server on 8766 |
 | `status.html` | The status page |
+
+## License
+
+[MIT](LICENSE) for the files in this repository.
+
+Blender and [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) (2.4.0, which this
+image uses) are both licensed under the GPL (GPL-2.0-or-later and GPL-3.0-or-later). They aren't
+part of this repository; the build downloads them. `serve_http.py` and `status.py` import
+MCP for Blender, so a built image combines MIT and GPL code: if you distribute an image, the
+GPL terms apply to it, including offering the corresponding source.
 | `gpu_setup.py` | Blender startup script: Cycles on OptiX/CUDA |
