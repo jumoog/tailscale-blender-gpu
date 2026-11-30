@@ -37,7 +37,8 @@ services:
 
   blender:
     build: .
-    image: blender-mcp-gpu:5.3.0
+    # Set BLENDER_IMAGE=ghcr.io/jumoog/tailscale-blender-gpu:5.3.0 to use the prebuilt image
+    image: ${BLENDER_IMAGE:-blender-mcp-gpu:5.3.0}
     network_mode: service:tailscale
     depends_on:
       - tailscale

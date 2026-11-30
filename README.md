@@ -30,6 +30,18 @@ docker compose logs tailscale   # open the login URL once (or set TS_AUTHKEY in 
 After the node has joined, add its full MagicDNS name and Tailscale IP to `MCP_ALLOWED_HOSTS`
 in `.env` and run `docker compose up -d` again.
 
+### Prebuilt image
+
+Instead of building locally, you can use the image
+built by GitHub Actions: `ghcr.io/jumoog/tailscale-blender-gpu` (2.7 GB unpacked, about
+750 MB download). Tags: the Blender version (`5.3.0`), `latest`, and `sha-<commit>`.
+
+```sh
+echo "BLENDER_IMAGE=ghcr.io/jumoog/tailscale-blender-gpu:5.3.0" >> .env
+docker compose pull blender
+docker compose up -d
+```
+
 Check the GPU was picked up:
 
 ```sh
@@ -149,6 +161,8 @@ Use Tailscale ACLs to limit who can reach the node, and only share it with peopl
 | `serve_http.py` | MCP over streamable HTTP plus the `/files/` endpoint |
 | `status.py` | Job tracking and the status server on 8766 |
 | `status.html` | The status page |
+| `gpu_setup.py` | Blender startup script: Cycles on OptiX/CUDA |
+| `.github/workflows/image.yml` | Builds the image and pushes it to ghcr.io |
 
 ## License
 
@@ -159,4 +173,12 @@ image uses) are both licensed under the GPL (GPL-2.0-or-later and GPL-3.0-or-lat
 part of this repository; the build downloads them. `serve_http.py` and `status.py` import
 MCP for Blender, so a built image combines MIT and GPL code: if you distribute an image, the
 GPL terms apply to it, including offering the corresponding source.
-| `gpu_setup.py` | Blender startup script: Cycles on OptiX/CUDA |
+
+Source for the GPL components in the published image:
+
+- Blender 5.3.0: <https://download.blender.org/source/blender-5.3.0.tar.xz>
+- MCP for Blender 2.4.0: <https://pypi.org/project/mcp-for-blender/2.4.0/#files>
+  (`mcp_for_blender-2.4.0.tar.gz`)
+- Ubuntu 24.04 packages: the matching source packages in the Ubuntu archive
+  (`apt-get source <package>`)
+- Build instructions: the `Dockerfile` in this repository
